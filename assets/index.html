@@ -127,11 +127,14 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="f in computedFiles">
+                <tr v-for="f in pagedFiles">
                   <td class="asset-name-cell">
                     <div class="asset-name-wrap">
                       <a class="asset-name-link" v-on:click='clickFileOrDir(f, $event)' href="{{getEncodePath(f.name)}}" data-full-name="{{f.name}}" aria-label="{{f.name}}">
-                        <i class="fa file-cell-icon" v-bind:class='genFileClass(f)'></i>
+                        <!-- 缩略图仅作装饰：链接文本已显示文件名，点击图片复用 clickFileOrDir。 -->
+                        <img v-if="isImage(f)" class="file-thumb" v-bind:src="genThumbURL(f)" alt="" loading="lazy">
+                        <video v-if="isVideo(f)" class="file-thumb" v-bind:src="genThumbURL(f)" preload="metadata" muted playsinline aria-hidden="true"></video>
+                        <i v-if="!isImage(f) && !isVideo(f)" class="fa file-cell-icon" v-bind:class='genFileClass(f)'></i>
                         <span class="asset-name-text">{{f.name}}</span>
                       </a>
                       <button v-show="f.type == 'file' && f.name.indexOf('/') >= 0" class="btn btn-default btn-xs inline-action-btn" @click="changeParentDirectory(f.path)">
@@ -177,6 +180,26 @@
               </tbody>
             </table>
           </div>
+          <nav class="list-pagination text-center" v-if="totalPages > 1">
+            <ul class="pagination pagination-sm">
+              <li v-bind:class="page <= 1 ? 'disabled' : ''">
+                <a href="javascript:void(0)" v-on:click="goToPage(page - 1)" v-bind:title="t('pagination.prev_page')">
+                  <i class="fa fa-chevron-left"></i>
+                </a>
+              </li>
+              <li class="disabled">
+                <span>{{ t('pagination.page_info', { page: page, totalPages: totalPages }) }}</span>
+              </li>
+              <li v-bind:class="page >= totalPages ? 'disabled' : ''">
+                <a href="javascript:void(0)" v-on:click="goToPage(page + 1)" v-bind:title="t('pagination.next_page')">
+                  <i class="fa fa-chevron-right"></i>
+                </a>
+              </li>
+            </ul>
+            <select class="form-control input-sm page-size-select" v-model="pageSize" v-bind:title="t('pagination.items_per_page')">
+              <option v-for="size in pageSizeOptions" v-bind:value="size">{{ t('pagination.per_page', { size: size }) }}</option>
+            </select>
+          </nav>
         </section>
       </div>
     </div>

@@ -19,6 +19,11 @@ var I18N = {
     "actions.archive": "下载ZIP",
     "actions.download": "下载",
     "actions.install": "安装",
+    "pagination.page_info": "第 {{page}} / {{totalPages}} 页",
+    "pagination.prev_page": "上一页",
+    "pagination.next_page": "下一页",
+    "pagination.items_per_page": "每页条数",
+    "pagination.per_page": "{{size}} 条/页",
     "table.name": "名称",
     "table.size": "大小",
     "table.mod_time": "修改时间",
@@ -57,6 +62,11 @@ var I18N = {
     "actions.archive": "Download ZIP",
     "actions.download": "Download",
     "actions.install": "Install",
+    "pagination.page_info": "Page {{page}} / {{totalPages}}",
+    "pagination.prev_page": "Previous page",
+    "pagination.next_page": "Next page",
+    "pagination.items_per_page": "Items per page",
+    "pagination.per_page": "{{size}} / page",
     "table.name": "Name",
     "table.size": "Size",
     "table.mod_time": "ModTime",
@@ -282,6 +292,15 @@ function getExtention(fname) {
   return fname.slice((fname.lastIndexOf(".") - 1 >>> 0) + 2);
 }
 
+// One list per media kind: the icon, the thumbnail and the click handler all
+// consult these, so adding an extension cannot make them disagree.
+var imageExtensions = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'svg', 'avif', 'tiff'];
+var videoExtensions = ['mp4', 'webm', 'ogg', 'mov', 'avi', 'mkv'];
+
+function hasExtension(name, extensions) {
+  return extensions.indexOf(getExtention(name).toLowerCase()) !== -1;
+}
+
 function pathJoin(parts, sep) {
   var separator = sep || '/';
   var replace = new RegExp(separator + '{1,}', 'g');
@@ -454,6 +473,9 @@ var vm = new Vue({
     mtimeTypeFromNow: false, // or fromNow
     auth: {},
     search: getQueryString("search"),
+    page: 1,
+    pageSize: 100,
+    pageSizeOptions: [50, 100, 200],
     files: [{
       name: tWithLang(getLang(), "status.loading_ellipsis"),
       path: "",
@@ -506,6 +528,25 @@ var vm = new Vue({
       }
 
       return files;
+    },
+    totalPages: function () {
+      return Math.max(1, Math.ceil(this.computedFiles.length / this.pageSize));
+    },
+    pagedFiles: function () {
+      var start = (this.page - 1) * this.pageSize;
+      return this.computedFiles.slice(start, start + this.pageSize);
+    },
+  },
+  watch: {
+    // Keep the current page in range, e.g. after the last item of a page was deleted.
+    computedFiles: function () {
+      this.clampPage();
+    },
+    pageSize: function () {
+      this.page = 1;
+    },
+    showHidden: function () {
+      this.page = 1;
     },
   },
   created: function () {
@@ -570,6 +611,17 @@ var vm = new Vue({
     toggleHidden: function () {
       this.showHidden = !this.showHidden;
     },
+    clampPage: function () {
+      var lastPage = this.totalPages;
+      if (this.page > lastPage) {
+        this.page = lastPage;
+      } else if (this.page < 1) {
+        this.page = 1;
+      }
+    },
+    goToPage: function (page) {
+      this.page = Math.min(Math.max(1, page), this.totalPages);
+    },
     removeAllUploads: function () {
       this.myDropzone.removeAllFiles();
     },
@@ -601,6 +653,18 @@ var vm = new Vue({
     shouldHaveQrcode: function (name) {
       return ['apk', 'ipa'].indexOf(getExtention(name)) !== -1;
     },
+    isImage: function (f) {
+      return !!f && f.type == "file" && hasExtension(f.name, imageExtensions);
+    },
+    isVideo: function (f) {
+      return !!f && f.type == "file" && hasExtension(f.name, videoExtensions);
+    },
+    genThumbURL: function (f) {
+      var url = this.getEncodePath(f.name);
+      // Media fragments make the browser decode the frame at 0.1s, which gives
+      // video rows a poster without a server-side thumbnailer or ffmpeg.
+      return this.isVideo(f) ? url + '#t=0.1' : url;
+    },
     genFileClass: function (f) {
       if (f.type == "dir") {
         if (f.name == '.git') {
@@ -608,7 +672,10 @@ var vm = new Vue({
         }
         return "fa-folder-open";
       }
-      var ext = getExtention(f.name);
+      if (this.isImage(f)) {
+        return "fa-file-picture-o";
+      }
+      var ext = getExtention(f.name).toLowerCase();
       switch (ext) {
         case "go":
         case "py":
@@ -625,12 +692,6 @@ var vm = new Vue({
         case "mp3":
         case "wav":
           return "fa-file-audio-o";
-        case "jpg":
-        case "png":
-        case "gif":
-        case "jpeg":
-        case "tiff":
-          return "fa-file-picture-o";
         case "ipa":
         case "dmg":
           return "fa-apple";
@@ -644,9 +705,7 @@ var vm = new Vue({
     clickFileOrDir: function (f, e) {
       var reqPath = this.getEncodePath(f.name);
       if (f.type == "file") {
-        var videoExtensions = ['mp4', 'webm', 'ogg', 'mov', 'avi', 'mkv'];
-        var fileExtension = getExtention(f.name).toLowerCase();
-        if (videoExtensions.indexOf(fileExtension) !== -1) {
+        if (this.isVideo(f)) {
           window.location.href = '/-/video-player' + reqPath;
         } else {
           window.location.href = reqPath;
@@ -771,12 +830,12 @@ window.onpopstate = function () {
     location.reload();
     return;
   }
-  loadFileList();
+  loadFileList(null, true);
 };
 
 function loadFileOrDir(reqPath) {
   var requestUri = reqPath + location.search;
-  var retObj = loadFileList(requestUri);
+  var retObj = loadFileList(requestUri, true);
   if (retObj !== null) {
     retObj.done(function () {
       window.history.pushState({}, "", requestUri);
@@ -784,7 +843,7 @@ function loadFileOrDir(reqPath) {
   }
 }
 
-function loadFileList(pathname) {
+function loadFileList(pathname, resetPage) {
   pathname = pathname || location.pathname + location.search;
   var retObj = null;
   if (getQueryString("raw") !== "false") { // not a file preview
@@ -799,6 +858,9 @@ function loadFileList(pathname) {
           return -weight * f.mtime;
         });
         vm.files = res.files;
+        if (resetPage) {
+          vm.page = 1;
+        }
         vm.auth = res.auth;
         vm.updateBreadcrumb(pathname);
       },
@@ -836,7 +898,7 @@ $(function () {
   updateScrollUpTitle(vm.lang);
 
   // For page first loading
-  loadFileList(location.pathname + location.search);
+  loadFileList(location.pathname + location.search, true);
 
   // update version
   $.getJSON("/-/sysinfo", function (res) {

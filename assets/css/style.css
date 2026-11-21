@@ -444,6 +444,35 @@ div.dropzone:hover {
     padding-right: 20px;
 }
 
+.list-pagination {
+    margin: 0.5em 0 1em;
+}
+
+.list-pagination .pagination {
+    display: inline-block;
+    margin: 0;
+    vertical-align: middle;
+}
+
+.page-size-select {
+    display: inline-block;
+    width: auto;
+    margin-left: 0.5em;
+    vertical-align: middle;
+}
+
+/* Thumbnails stay a fixed square so a large photo or the first video frame
+   cannot stretch the row; the image is cropped instead of scaled down. */
+.file-thumb {
+    width: 48px;
+    height: 48px;
+    object-fit: cover;
+    border-radius: 4px;
+    margin-right: 0.5em;
+    vertical-align: middle;
+    background-color: rgba(0, 0, 0, 0.06);
+}
+
 @media (max-width: 767px) {
     .app-navbar.navbar {
         margin-bottom: var(--space-3);
@@ -504,5 +533,10 @@ div.dropzone:hover {
 
     .inline-action-btn {
         margin-bottom: 2px;
+    }
+
+    .file-thumb {
+        width: 36px;
+        height: 36px;
     }
 }

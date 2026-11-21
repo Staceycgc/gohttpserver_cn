@@ -1,6 +1,6 @@
 module github.com/codeskyblue/gohttpserver
 
-go 1.20
+go 1.23.0
 
 require (
 	github.com/alecthomas/kingpin v2.2.6+incompatible
@@ -15,7 +15,7 @@ require (
 	github.com/gorilla/sessions v1.2.0
 	github.com/shogo82148/androidbinary v0.0.0-20180627093851-01c4bfa8b3b5
 	github.com/stretchr/testify v1.3.0
-	golang.org/x/text v0.22.0
+	golang.org/x/text v0.23.0
 )
 
 require (
@@ -27,6 +27,6 @@ require (
 	github.com/pkg/errors v0.8.0 // indirect
 	github.com/pmezard/go-difflib v1.0.0 // indirect
 	github.com/smartystreets/goconvey v1.6.4 // indirect
-	golang.org/x/net v0.35.0 // indirect
+	golang.org/x/net v0.38.0 // indirect
 	howett.net/plist v0.0.0-20201203080718-1454fab16a06 // indirect
 )
