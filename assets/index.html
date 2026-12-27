@@ -107,6 +107,21 @@
             <button class="btn btn-xs btn-default action-btn" v-on:click='toggleHidden()'>
               {{ t('actions.hidden') }} <i class="fa" v-bind:class='showHidden ? "fa-eye" : "fa-eye-slash"'></i>
             </button>
+            <!-- 排序按钮组与表头共用同一状态；不加 hidden-xs，手机端隐藏了时间列时仍可切换排序。 -->
+            <div class="btn-group sort-group" role="group" v-bind:aria-label="t('sort.label')">
+              <button type="button" class="btn btn-xs btn-default" v-bind:class="{active: sortKey == 'name'}"
+                v-on:click="sortBy('name')" v-bind:title="t('sort.by_name')">{{ t('sort.name') }}</button>
+              <button type="button" class="btn btn-xs btn-default" v-bind:class="{active: sortKey == 'size'}"
+                v-on:click="sortBy('size')" v-bind:title="t('sort.by_size')">{{ t('sort.size') }}</button>
+              <button type="button" class="btn btn-xs btn-default" v-bind:class="{active: sortKey == 'type'}"
+                v-on:click="sortBy('type')" v-bind:title="t('sort.by_type')">{{ t('sort.type') }}</button>
+              <button type="button" class="btn btn-xs btn-default" v-bind:class="{active: sortKey == 'mtime'}"
+                v-on:click="sortBy('mtime')" v-bind:title="t('sort.by_mtime')">{{ t('sort.mtime') }}</button>
+              <button type="button" class="btn btn-xs btn-default" v-on:click="toggleSortDir()"
+                v-bind:title="sortDir == 'asc' ? t('sort.ascending') : t('sort.descending')">
+                <i class="fa" v-bind:class="sortDir == 'asc' ? 'fa-sort-amount-asc' : 'fa-sort-amount-desc'"></i>
+              </button>
+            </div>
             <button class="btn btn-xs btn-default action-btn" v-show="auth.upload" data-toggle="modal" data-target="#upload-modal">
               {{ t('actions.upload') }} <i class="fa fa-upload"></i>
             </button>
@@ -118,10 +133,24 @@
             <table class="table table-hover asset-table">
               <thead>
                 <tr>
-                  <th class="asset-col-name">{{ t('table.name') }}</th>
-                  <th class="asset-col-size">{{ t('table.size') }}</th>
-                  <th class="hidden-xs asset-col-mtime">
-                    <span class="sortable-heading" v-on:click='mtimeTypeFromNow = !mtimeTypeFromNow'>{{ t('table.mod_time') }}</span>
+                  <th class="asset-col-name" v-bind:aria-sort="ariaSort('name')">
+                    <button type="button" class="th-sort" v-on:click="sortBy('name')">
+                      {{ t('table.name') }} <i class="fa" v-bind:class="sortIcon('name')"></i>
+                    </button>
+                  </th>
+                  <th class="asset-col-size" v-bind:aria-sort="ariaSort('size')">
+                    <button type="button" class="th-sort" v-on:click="sortBy('size')">
+                      {{ t('table.size') }} <i class="fa" v-bind:class="sortIcon('size')"></i>
+                    </button>
+                  </th>
+                  <th class="hidden-xs asset-col-mtime" v-bind:aria-sort="ariaSort('mtime')">
+                    <button type="button" class="th-sort" v-on:click="sortBy('mtime')">
+                      {{ t('table.mod_time') }} <i class="fa" v-bind:class="sortIcon('mtime')"></i>
+                    </button>
+                    <button type="button" class="th-sort th-sort-time" v-on:click='mtimeTypeFromNow = !mtimeTypeFromNow'
+                      v-bind:title="mtimeTypeFromNow ? t('table.show_absolute_time') : t('table.show_relative_time')">
+                      <i class="fa" v-bind:class="mtimeTypeFromNow ? 'fa-history' : 'fa-clock-o'"></i>
+                    </button>
                   </th>
                   <th class="asset-col-actions">{{ t('table.actions') }}</th>
                 </tr>
@@ -158,6 +187,10 @@
                       </button>
                     </span>
                     <span v-if="f.type == 'file'">
+                      <a class="btn btn-default btn-xs inline-action-btn" v-if="auth.upload && isEditable(f.name)" v-on:click="editFile(f, $event)"
+                        href="{{getEncodePath(f.name)}}?op=edit" v-bind:title="t('actions.edit')">
+                        <span class="hidden-xs">{{ t('actions.edit') }}</span> <i class="fa fa-pencil"></i>
+                      </a>
                       <a class="btn btn-default btn-xs hidden-xs inline-action-btn" href="{{genDownloadURL(f)}}">
                         <span class="hidden-xs">{{ t('actions.download') }}</span>
                         <span class="glyphicon glyphicon-download-alt"></span>
@@ -269,7 +302,6 @@
   <script src="[[.Prefix]]/-/assets/js/showdown-1.6.4.min.js"></script>
   <script src="[[.Prefix]]/-/assets/js/moment.min.js"></script>
   <script src="[[.Prefix]]/-/assets/js/dropzone.js"></script>
-  <script src="[[.Prefix]]/-/assets/js/underscore-min.js"></script>
   <script src="[[.Prefix]]/-/assets/js/clipboard-1.5.12.min.js"></script>
   <!-- 加载已同步安全修补的 Bootstrap 源文件，避免压缩版保留旧选择器解析逻辑。 -->
   <script src="[[.Prefix]]/-/assets/bootstrap-3.3.5/js/bootstrap.js"></script>

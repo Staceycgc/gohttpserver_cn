@@ -19,6 +19,7 @@ var I18N = {
     "actions.archive": "下载ZIP",
     "actions.download": "下载",
     "actions.install": "安装",
+    "actions.edit": "编辑",
     "pagination.page_info": "第 {{page}} / {{totalPages}} 页",
     "pagination.prev_page": "上一页",
     "pagination.next_page": "下一页",
@@ -28,6 +29,19 @@ var I18N = {
     "table.size": "大小",
     "table.mod_time": "修改时间",
     "table.actions": "操作",
+    "table.show_absolute_time": "显示绝对时间",
+    "table.show_relative_time": "显示相对时间",
+    "sort.label": "排序",
+    "sort.name": "名称",
+    "sort.size": "大小",
+    "sort.type": "类型",
+    "sort.mtime": "时间",
+    "sort.by_name": "按名称排序",
+    "sort.by_size": "按大小排序",
+    "sort.by_type": "按类型排序",
+    "sort.by_mtime": "按修改时间排序",
+    "sort.ascending": "升序",
+    "sort.descending": "降序",
     "tooltip.copied": "已复制！",
     "upload.title": "文件上传",
     "upload.remove_all": "清空列表",
@@ -62,6 +76,7 @@ var I18N = {
     "actions.archive": "Download ZIP",
     "actions.download": "Download",
     "actions.install": "Install",
+    "actions.edit": "Edit",
     "pagination.page_info": "Page {{page}} / {{totalPages}}",
     "pagination.prev_page": "Previous page",
     "pagination.next_page": "Next page",
@@ -71,6 +86,19 @@ var I18N = {
     "table.size": "Size",
     "table.mod_time": "ModTime",
     "table.actions": "Actions",
+    "table.show_absolute_time": "Show absolute time",
+    "table.show_relative_time": "Show relative time",
+    "sort.label": "Sort files",
+    "sort.name": "Name",
+    "sort.size": "Size",
+    "sort.type": "Type",
+    "sort.mtime": "Time",
+    "sort.by_name": "Sort by name",
+    "sort.by_size": "Sort by size",
+    "sort.by_type": "Sort by type",
+    "sort.by_mtime": "Sort by modified time",
+    "sort.ascending": "Sort ascending",
+    "sort.descending": "Sort descending",
     "tooltip.copied": "Copied!",
     "upload.title": "File upload",
     "upload.remove_all": "Remove All",
@@ -296,6 +324,9 @@ function getExtention(fname) {
 // consult these, so adding an extension cannot make them disagree.
 var imageExtensions = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'svg', 'avif', 'tiff'];
 var videoExtensions = ['mp4', 'webm', 'ogg', 'mov', 'avi', 'mkv'];
+// Text formats the online editor can round-trip through a textarea. Binary
+// files stay read-only so a save cannot silently corrupt them.
+var editableExtensions = ['txt', 'md', 'go', 'js', 'ts', 'json', 'yml', 'yaml', 'html', 'css', 'py', 'sh', 'conf', 'log', 'csv', 'ini'];
 
 function hasExtension(name, extensions) {
   return extensions.indexOf(getExtention(name).toLowerCase()) !== -1;
@@ -319,6 +350,42 @@ function checkPathNameLegal(name) {
   var r = name.match(reg);
   return r == null;
 }
+
+// Sorting state is shared by the table headers and the toolbar button group,
+// and persisted in localStorage so the chosen order survives a reload.
+var sortKeys = ['name', 'size', 'type', 'mtime'];
+var sortDefaults = { name: 'asc', size: 'desc', type: 'asc', mtime: 'desc' };
+var sortStorageKey = 'gohttpserver-sort';
+
+function loadSortPref() {
+  var pref = { key: 'mtime', dir: 'desc' };
+  try {
+    var stored = JSON.parse(window.localStorage.getItem(sortStorageKey));
+    if (stored && sortKeys.indexOf(stored.key) !== -1) {
+      pref.key = stored.key;
+    }
+    if (stored && (stored.dir == 'asc' || stored.dir == 'desc')) {
+      pref.dir = stored.dir;
+    }
+  } catch (e) {
+    // localStorage throws in private mode, or holds corrupted JSON: keep defaults.
+  }
+  return pref;
+}
+
+// localeCompare with numeric: true puts "2" before "10" and sensitivity: 'base'
+// ignores case; the raw-string tiebreak keeps the order deterministic because
+// the server sends the list out of a Go map, so every equal pair would
+// otherwise come back in a random order on each load.
+function compareNames(a, b) {
+  var r = a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  if (r === 0 && a !== b) {
+    r = a < b ? -1 : 1;
+  }
+  return r;
+}
+
+var sortPref = loadSortPref();
 
 function showErrorMessage(jqXHR) {
   var errMsg = jqXHR.getResponseHeader("x-auth-authentication-message");
@@ -476,6 +543,8 @@ var vm = new Vue({
     page: 1,
     pageSize: 100,
     pageSizeOptions: [50, 100, 200],
+    sortKey: sortPref.key,
+    sortDir: sortPref.dir,
     files: [{
       name: tWithLang(getLang(), "status.loading_ellipsis"),
       path: "",
@@ -527,7 +596,7 @@ var vm = new Vue({
         });
       }
 
-      return files;
+      return this.sortFiles(files);
     },
     totalPages: function () {
       return Math.max(1, Math.ceil(this.computedFiles.length / this.pageSize));
@@ -547,6 +616,12 @@ var vm = new Vue({
     },
     showHidden: function () {
       this.page = 1;
+    },
+    sortKey: function () {
+      this.persistSort();
+    },
+    sortDir: function () {
+      this.persistSort();
     },
   },
   created: function () {
@@ -611,6 +686,76 @@ var vm = new Vue({
     toggleHidden: function () {
       this.showHidden = !this.showHidden;
     },
+    // Clicking the active column flips the direction; switching columns starts
+    // from the direction that reads naturally (A→Z for names, newest/biggest
+    // first for time and size). Headers and toolbar buttons share this.
+    sortBy: function (key) {
+      if (key == this.sortKey) {
+        this.toggleSortDir();
+        return;
+      }
+      this.sortKey = key;
+      this.sortDir = sortDefaults[key] || 'asc';
+    },
+    toggleSortDir: function () {
+      this.sortDir = this.sortDir == 'asc' ? 'desc' : 'asc';
+    },
+    sortIcon: function (key) {
+      if (key != this.sortKey) {
+        return 'fa-sort';
+      }
+      return this.sortDir == 'asc' ? 'fa-sort-asc' : 'fa-sort-desc';
+    },
+    ariaSort: function (key) {
+      if (key != this.sortKey) {
+        return 'none';
+      }
+      return this.sortDir == 'asc' ? 'ascending' : 'descending';
+    },
+    persistSort: function () {
+      try {
+        window.localStorage.setItem(sortStorageKey, JSON.stringify({
+          key: this.sortKey,
+          dir: this.sortDir,
+        }));
+      } catch (e) {
+        // Private mode: sorting works for this visit, it just is not remembered.
+      }
+    },
+    // Directories stay ahead of files, like the old mtime-weighted sort; the
+    // chosen key and direction only order the entries inside each group.
+    sortFiles: function (files) {
+      var that = this;
+      var dirs = [];
+      var others = [];
+      files.forEach(function (f) {
+        (f.type == 'dir' ? dirs : others).push(f);
+      });
+      var compare = function (a, b) {
+        return that.compareFiles(a, b);
+      };
+      dirs.sort(compare);
+      others.sort(compare);
+      return dirs.concat(others);
+    },
+    compareFiles: function (a, b) {
+      var result = 0;
+      if (this.sortKey == 'name') {
+        result = compareNames(a.name, b.name);
+      } else {
+        if (this.sortKey == 'type') {
+          result = compareNames(getExtention(a.name).toLowerCase(), getExtention(b.name).toLowerCase());
+        } else {
+          // size and mtime arrive as plain numbers in the listing JSON.
+          result = (Number(a[this.sortKey]) || 0) - (Number(b[this.sortKey]) || 0);
+        }
+        if (result === 0) {
+          // Equal values fall back to the name so the order stays stable.
+          result = compareNames(a.name, b.name);
+        }
+      }
+      return this.sortDir == 'asc' ? result : -result;
+    },
     clampPage: function () {
       var lastPage = this.totalPages;
       if (this.page > lastPage) {
@@ -658,6 +803,17 @@ var vm = new Vue({
     },
     isVideo: function (f) {
       return !!f && f.type == "file" && hasExtension(f.name, videoExtensions);
+    },
+    isEditable: function (name) {
+      return hasExtension(name, editableExtensions);
+    },
+    editFile: function (f, e) {
+      e.preventDefault();
+      // Carry the current query string so ?token=... keeps working on the
+      // editor page, where the save request needs it.
+      var search = location.search;
+      var sep = search == "" ? "?" : "&";
+      window.location.href = this.getEncodePath(f.name) + search + sep + "op=edit";
     },
     genThumbURL: function (f) {
       var url = this.getEncodePath(f.name);
@@ -853,10 +1009,8 @@ function loadFileList(pathname, resetPage) {
       dataType: "json",
       cache: false,
       success: function (res) {
-        res.files = _.sortBy(res.files, function (f) {
-          var weight = f.type == 'dir' ? 1000 : 1;
-          return -weight * f.mtime;
-        });
+        // No sorting here: computedFiles orders the list (directories first,
+        // then by sortKey/sortDir) so the order reacts to the sort controls.
         vm.files = res.files;
         if (resetPage) {
           vm.page = 1;
