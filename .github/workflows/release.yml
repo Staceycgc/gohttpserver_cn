@@ -32,3 +32,7 @@ jobs:
           args: release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 同一提交上可能同时存在 sync/YYYYMMDD-xxxxxxx 同步标签，
+          # GoReleaser 按标签名倒序解析时可能选中它导致版本号非法；
+          # 这里显式传入触发本次工作流的标签。
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
